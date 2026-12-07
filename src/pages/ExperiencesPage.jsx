@@ -1,0 +1,66 @@
+import { useMemo, useState } from 'react'
+import { ArrowRight, Check, Clock3, MapPin, ShieldAlert, Users, Waves } from 'lucide-react'
+import { EXPERIENCE_CATEGORIES } from '../utils/experienceConfig.js'
+import { activityAvailability, getDateAfterDays, validateActivityBooking } from '../utils/experienceBooking.js'
+
+const money = (amount) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
+const dateLabel = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+function ExperienceCard({ activity, onBook }) {
+  return <article className="experience-card"><div className="experience-card-image"><img src={activity.image} alt={activity.name} loading="lazy" /><span className="experience-category-tag">{EXPERIENCE_CATEGORIES.find((category) => category.id === activity.category)?.label}</span></div><div className="experience-card-body"><span className="experience-location"><MapPin size={13} /> {activity.location}</span><h3>{activity.name}</h3><p>{activity.description}</p><div className="experience-details"><span><Clock3 size={14} /> {activity.duration}</span><span><Users size={14} /> Up to {activity.maxParticipants}</span></div><div className="experience-card-bottom"><span>From <strong>{money(activity.price)}</strong><small> / person</small></span><button className="button button-primary" onClick={() => onBook(activity.id)}>Choose date <ArrowRight size={14} /></button></div></div></article>
+}
+
+export function ExperiencesPage({ activities, onBook, initialCategory = '' }) {
+  const [category, setCategory] = useState(initialCategory)
+  const visible = useMemo(() => activities.filter((activity) => activity.available !== false && (!category || activity.category === category)), [activities, category])
+  return <main className="page-shell experiences-page"><section className="experiences-hero"><div className="experiences-hero-image" /><div className="experiences-hero-copy"><span className="eyebrow eyebrow-gold">BEYOND THE CHECK-IN</span><h1>India, lived <em>locally.</em></h1><p>Meet the people, places, flavours, and landscapes that make every journey its own.</p><div className="experience-hero-note"><Waves size={16} /> Curated across India · Prices in INR</div></div></section><section className="experiences-content page-wrap"><div className="experience-heading-row"><div><span className="eyebrow">EXPLORE EXPERIENCES</span><h2>Make a day of it.</h2><p>Small groups, local hosts, and clear safety details before you book.</p></div><span className="experience-count">{visible.length} EXPERIENCES</span></div><div className="experience-tabs" role="tablist" aria-label="Experience category">{[{ id: '', label: 'All experiences' }, ...EXPERIENCE_CATEGORIES].map((item) => <button key={item.id || 'all'} role="tab" aria-selected={category === item.id} className={category === item.id ? 'active' : ''} onClick={() => setCategory(item.id)}>{item.label}</button>)}</div><div className="experiences-grid">{visible.map((activity) => <ExperienceCard key={activity.id} activity={activity} onBook={onBook} />)}</div>{visible.length === 0 && <div className="experience-empty">No experiences are available in this category right now.</div>}</section><section className="experience-safety"><ShieldAlert size={18} /><p><strong>Safety comes first.</strong> Outdoor activities remain subject to operator, weather, and local conditions. Any activity requiring day-of approval stays pending until the operator confirms it.</p></section></main>
+}
+
+export function ActivityBookingPage({ activity, reservations, hotelBookings, user, onConfirm, notify }) {
+  const today = getDateAfterDays(0)
+  const maxDate = getDateAfterDays(90)
+  const [date, setDate] = useState(getDateAfterDays(3))
+  const [time, setTime] = useState('')
+  const [participants, setParticipants] = useState(1)
+  const [youngestAge, setYoungestAge] = useState(activity?.minAge || 18)
+  const [hotelBookingId, setHotelBookingId] = useState('')
+  const [error, setError] = useState('')
+  if (!activity) return <main className="page-shell empty-state"><h1>Experience not found.</h1><a className="button button-primary" href="#experiences">Explore experiences</a></main>
+  const slots = activityAvailability(activity, date, reservations)
+  const total = activity.price * Number(participants)
+
+  function submit(event) {
+    event.preventDefault()
+    const result = validateActivityBooking({ activityId: activity.id, activity, date, time, participants, youngestAge, userId: user.id, reservations })
+    if (!result.valid) return setError(result.error)
+    setError('')
+    onConfirm({
+      id: `EXP-${Date.now().toString(36).toUpperCase()}`,
+      userId: user.id,
+      activityId: activity.id,
+      activityName: activity.name,
+      date,
+      time,
+      participants: Number(participants),
+      youngestAge: Number(youngestAge),
+      amount: result.total,
+      hotelBookingId: hotelBookingId || '',
+      status: activity.pendingOperator ? 'Pending operator confirmation' : 'Confirmed',
+      safetyStatus: activity.pendingOperator ? 'Operator/weather check pending' : 'Operator confirmed',
+      createdAt: new Date().toISOString(),
+    })
+    notify(activity.pendingOperator ? 'Request saved. Operator and weather confirmation are pending.' : 'Experience booking confirmed.')
+  }
+
+  return <main className="page-shell activity-booking-page"><div className="activity-booking-hero"><img src={activity.image} alt={activity.name} /><div><a href="#experiences" className="back-link"><ArrowRight size={14} /> All experiences</a><span className="eyebrow eyebrow-gold">{EXPERIENCE_CATEGORIES.find((category) => category.id === activity.category)?.label}</span><h1>{activity.name}</h1><p><MapPin size={14} /> {activity.location} <i /> <Clock3 size={14} /> {activity.duration}</p></div></div><div className="activity-booking-layout page-wrap"><form className="activity-form" onSubmit={submit}><div className="activity-form-heading"><span className="eyebrow">PLAN YOUR EXPERIENCE</span><h2>Choose your time.</h2></div><div className="field-grid"><label className="field">Available date<input type="date" min={today} max={maxDate} value={date} onChange={(event) => { setDate(event.target.value); setTime('') }} required /></label><label className="field">Participants<select value={participants} onChange={(event) => setParticipants(event.target.value)}>{Array.from({ length: activity.maxParticipants }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? 'participant' : 'participants'}</option>)}</select></label>{activity.minAge > 0 && <label className="field">Youngest participant age<input type="number" min="1" max="100" value={youngestAge} onChange={(event) => setYoungestAge(event.target.value)} required /><small>Minimum age for this activity: {activity.minAge}</small></label>}<label className="field field-wide">Link to a hotel stay (optional)<select value={hotelBookingId} onChange={(event) => setHotelBookingId(event.target.value)}><option value="">Book as a separate experience</option>{hotelBookings.filter((booking) => booking.status !== 'Cancelled').map((booking) => <option key={booking.id} value={booking.id}>{booking.id} · {booking.checkIn} · {booking.roomName}</option>)}</select></label></div><div className="slot-section"><div className="slot-heading"><span className="eyebrow">TIME SLOTS</span><span>{dateLabel(date)}</span></div>{slots.length ? <div className="time-slots">{slots.map((slot) => <button type="button" className={time === slot.time ? 'selected' : ''} key={slot.time} onClick={() => setTime(slot.time)}>{slot.time}<small>{slot.remaining} spaces</small></button>)}</div> : <p className="availability-message">No spaces remain for this date. Please choose another day.</p>}</div><div className="activity-safety"><ShieldAlert size={17} /><div><strong>Before you book</strong><p>{activity.safety}</p></div></div>{activity.pendingOperator && <div className="operator-pending"><Clock3 size={15} /> Operator and weather confirmation will remain pending until verified.</div>}{error && <div className="form-error" role="alert">{error}</div>}<button type="submit" className="button button-primary activity-confirm" disabled={!time || !slots.length}>Request experience <ArrowRight size={15} /></button></form><aside className="activity-price-card"><span className="eyebrow">YOUR EXPERIENCE</span><h2>{activity.name}</h2><div className="activity-price-location"><MapPin size={14} /> {activity.location}</div><div className="activity-price-line"><span>{money(activity.price)} × {participants} participants</span><strong>{money(total)}</strong></div><div className="activity-price-total"><span>Total in INR</span><strong>{money(total)}</strong></div><p><Check size={14} /> No payment details collected at this step.</p><small>Confirmation is subject to capacity and safety checks.</small></aside></div></main>
+}
+
+export function ActivityConfirmationPage({ booking, activity, onCancel }) {
+  if (!booking) return <main className="page-shell empty-state"><h1>Activity booking not found.</h1><a className="button button-primary" href="#portal">View dashboard</a></main>
+  return <main className="page-shell activity-confirmation"><div className="activity-confirmation-card"><span className="confirmation-icon"><Check size={26} /></span><span className="eyebrow">EXPERIENCE {booking.status === 'Confirmed' ? 'CONFIRMED' : 'REQUEST RECEIVED'}</span><h1>{booking.status === 'Confirmed' ? 'It’s in the plan.' : 'We’re checking conditions.'}</h1><p>{booking.status === 'Confirmed' ? 'Your local experience is booked.' : 'Your request is saved while the operator checks availability and conditions.'}</p><div className="activity-confirmation-detail"><img src={activity?.image} alt="" /><div><strong>{booking.activityName}</strong><span>{booking.date} · {booking.time}</span><span>{booking.participants} participants · {money(booking.amount)}</span><small>{booking.safetyStatus}</small></div></div><div className="activity-reference"><span>BOOKING REFERENCE</span><strong>{booking.id}</strong></div><div className="confirmation-actions"><a className="button button-primary" href="#portal">View my dashboard <ArrowRight size={14} /></a>{booking.status !== 'Cancelled' && <button className="button button-outline" onClick={() => onCancel(booking.id)}>Cancel experience</button>}</div></div></main>
+}
+
+export function ActivityInvoicePage({ booking, activity, downloadInvoice }) {
+  if (!booking) return <main className="page-shell empty-state"><h1>Experience invoice not found.</h1><a className="button button-primary" href="#portal">View dashboard</a></main>
+  return <main className="page-shell invoice-page"><div className="invoice-toolbar"><a className="back-link" href="#portal"><ArrowRight size={14} /> Back to my dashboard</a><div><button className="button button-outline" onClick={() => window.print()}>Print</button><button className="button button-primary" onClick={() => downloadInvoice(booking)}>Download PDF <ArrowRight size={14} /></button></div></div><article className="invoice-sheet"><div className="invoice-top"><div className="brand"><span className="brand-mark">N</span><span className="brand-copy"><strong>NAMMA STAY</strong><small>STAYS · EXPERIENCES · INDIA</small></span></div><div className="invoice-label"><span className="eyebrow">EXPERIENCE BOOKING</span><h1>Activity <em>invoice.</em></h1><span className="invoice-status">{booking.status}</span></div></div><div className="invoice-meta"><div><span className="eyebrow">REFERENCE</span><strong>{booking.id}</strong></div><div><span className="eyebrow">BOOKED</span><strong>{new Date(booking.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></div><div><span className="eyebrow">GUEST</span><strong>{booking.userName}</strong></div></div><div className="invoice-stay"><div><span className="eyebrow">EXPERIENCE</span><h2>{booking.activityName}</h2><span>{activity?.location}</span></div><div><span className="eyebrow">DATE</span><strong>{new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></div><div><span className="eyebrow">TIME</span><strong>{booking.time}</strong></div><div><span className="eyebrow">GUESTS</span><strong>{booking.participants}</strong></div></div><div className="invoice-lines"><div className="invoice-table-head"><span>DESCRIPTION</span><span>AMOUNT</span></div><div className="invoice-line"><span>{booking.activityName} · {booking.participants} participants</span><strong>{money(booking.amount)}</strong></div>{booking.hotelBookingId && <div className="invoice-line"><span>Linked hotel reservation</span><strong>{booking.hotelBookingId}</strong></div>}</div><div className="invoice-total"><span>Total in INR</span><strong>{money(booking.amount)}</strong></div><div className="invoice-bottom"><span>Activity status: {booking.safetyStatus}</span><span>Payment is simulated only. No amount has been charged.</span></div></article></main>
+}
